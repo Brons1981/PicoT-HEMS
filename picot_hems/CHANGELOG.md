@@ -1,3 +1,8 @@
+# 2.0.0-dev.345
+
+- Laat een lopende aanvullende laadbeurt bij herplanning doorlopen in direct aansluitende laadkwartieren als dat nodig is om het bestaande laaddoel op tijd te halen.
+- Behoud de uiterste deadline van het aanvullende laaddoel en het geplande hoofdlaadvenster.
+
 # 2.0.0-dev.344
 
 - Vergelijk bij de overbrugging batterijondersteuning tijdens dure kwartieren, gevolgd door goedkoper netladen.

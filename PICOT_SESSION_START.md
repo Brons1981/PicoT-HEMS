@@ -1,3 +1,10 @@
+## Release HEMS dev.345 - 7 december 2026
+
+Een lopende aanvullende laadbeurt kan bij een herplanning over de oude
+eindtijd heen doorladen als aansluitende laadkwartieren het bestaande doel
+binnen de oorspronkelijke deadline halen. In de diagnose van 7 december
+waren de vier terugvallen met deze wijziging opnieuw planbaar.
+
 ## Release HEMS dev.344 - 27 november 2026
 
 Vergelijk batterijondersteuning tijdens dure kwartieren met goedkoper bijladen

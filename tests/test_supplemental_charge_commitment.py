@@ -248,3 +248,56 @@ def test_failed_supplemental_binding_leaves_no_half_assignment(tmp_path, monkeyp
     assert result.evaluation.status == "fallback_active"
     assert store._path.read_bytes() == before
     assert store.load_supplemental_assignments() == ()
+
+
+@pytest.mark.parametrize("extension_minutes", [0, 15])
+def test_running_bridge_charge_may_extend_to_its_deadline(tmp_path, monkeypatch, extension_minutes):
+    from datetime import timedelta
+
+    from test_daily_main_charge_windows import inputs
+
+    from picot.v2.independent_daily_reference_adapter import IndependentDailyReferenceAdapter
+
+    store, _, recover, source, _ = charged(tmp_path, monkeypatch)
+    goal = store.load_supplemental_assignments()[0]
+    at = goal.ends_at - timedelta(minutes=1)
+    snapshot = recover(
+        replace(
+            source,
+            captured_at=at,
+            capability_snapshot_set=replace(source.capability_snapshot_set, captured_at=at),
+            storage_mode_capability_evidence=None,
+            current_storage_states=tuple(
+                replace(storage, measured_at=at, current_soc=goal.target_soc - 0.035)
+                for storage in source.current_storage_states
+            ),
+        )
+    )
+    goal = replace(goal, required_by=goal.ends_at + timedelta(minutes=extension_minutes))
+    snapshot = replace(
+        snapshot,
+        daily_charge_context=replace(
+            snapshot.daily_charge_context, supplemental_assignments=(goal,)
+        ),
+    )
+    adapter = IndependentDailyReferenceAdapter()
+    conversion = inputs()["conversion_model"]
+    assessment = adapter.bridge_assessment(snapshot=snapshot, conversion_model=conversion)
+    assert assessment.trigger is not None
+    assert assessment.trigger.supplemental_shortfall_id == goal.assignment_id
+    windows = adapter.bridge_windows(
+        snapshot=snapshot, trigger=assessment.trigger, conversion_model=conversion
+    )
+    extended = [
+        candidate
+        for window in windows.windows
+        for candidate in window.supplemental_assignments
+        if candidate.assignment_id == goal.assignment_id and candidate.ends_at > goal.ends_at
+    ]
+    if extension_minutes:
+        assert extended
+        assert all(candidate.starts_at == at for candidate in extended)
+        assert all(candidate.ends_at <= goal.required_by for candidate in extended)
+        assert all(candidate.target_soc == goal.target_soc for candidate in extended)
+    else:
+        assert not extended

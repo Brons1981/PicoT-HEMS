@@ -43,6 +43,19 @@ def attach_supplemental_goals(
     )
     runs: list[list[int]] = []
     old_boundaries = {at for g in pending for at in (g.starts_at, g.ends_at)}
+    bridge_goal = next(
+        (
+            goal for goal in pending
+            if trigger is not None
+            and goal.assignment_id == trigger.supplemental_shortfall_id
+            and goal.starts_at <= snapshot.captured_at < goal.ends_at
+            and all(
+                goal.ends_at not in (other.starts_at, other.ends_at)
+                for other in pending if other.assignment_id != goal.assignment_id
+            )
+        ),
+        None,
+    )
     for n, (intent, energy) in enumerate(
         zip(window.schedule.intervals, window.projection.intervals, strict=True)
     ):
@@ -58,11 +71,20 @@ def attach_supplemental_goals(
             DailyStorageIntent.GRID_REQUIREMENT,
         }:
             continue
+        # An active bridge goal may need a little more energy than fits in its
+        # retained window. Keep consecutive grid charging together at its end.
+        extends_bridge_goal = (
+            bridge_goal is not None
+            and intent.starts_at == bridge_goal.ends_at
+            and intent.intent is DailyStorageIntent.GRID_REQUIREMENT
+            and energy.storage_energy_at_start_wh + 1e-6
+            < bridge_goal.target_soc * storage.usable_capacity_wh
+        )
         if (
             not runs
             or runs[-1][-1] != n - 1
             or window.schedule.intervals[n - 1].intent is not intent.intent
-            or intent.starts_at in old_boundaries
+            or (intent.starts_at in old_boundaries and not extends_bridge_goal)
             or (
                 (
                     window.projection.intervals[n - 1].storage_energy_at_end_wh

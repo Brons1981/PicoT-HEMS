@@ -1,3 +1,11 @@
+## Release HEMS dev.347 - 28 december 2026
+
+Vanaf 1 januari 2027 rekent HEMS de Zonneplan-inkoopvergoeding mee als deel
+van de Zonnebonus. De bonus gebruikt berekende zonuren voor De Bilt en
+dezelfde jaarlimiet voor de inkoopvergoeding en de 10% extra bij een
+positieve tariefbasis. De planner en het financieel overzicht delen deze
+berekening. Activering in HEMS vereist een bekende jaarstand.
+
 ## Release HEMS dev.346 - 28 december 2026
 
 Geef de lopende netlaadstap voorrang bij het verlengen van een bijlaadopdracht.

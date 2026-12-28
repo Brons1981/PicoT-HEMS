@@ -6,7 +6,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from math import acos, asin, atan, cos, degrees, floor, radians, sin, tan
 from zoneinfo import ZoneInfo
 
-from picot.domain.solar_export_bonus import SolarExportBonusContext, SolarExportBonusPolicy
+from picot.domain.solar_export_bonus import (
+    DE_BILT_COORDINATES,
+    EXPORT_ADDITION_EUR_PER_KWH,
+    ZONNEPLAN_BONUS_2027_START,
+    SolarExportBonusContext,
+    SolarExportBonusPolicy,
+)
 
 BONUS_FRACTION = 0.10
 ANNUAL_EXPORT_LIMIT_KWH = 7500.0
@@ -15,12 +21,17 @@ ANNUAL_EXPORT_LIMIT_KWH = 7500.0
 def daylight(policy: SolarExportBonusPolicy, day: date) -> tuple[datetime, datetime] | None:
     """Conventional apparent sunrise/set, 90.833 degree zenith; no PV inference.
 
-    The bounded astronomical approximation uses configured installation coordinates.
-    Polar days without two events do not fabricate a bonus window.
+    Apply the De Bilt reference for the 2027 terms and retain the configured
+    coordinates for historical valuations.
     """
+    latitude, reference_longitude = (
+        DE_BILT_COORDINATES
+        if day >= ZONNEPLAN_BONUS_2027_START.date()
+        else (policy.latitude, policy.longitude)
+    )
 
     def event(rising: bool) -> datetime | None:
-        longitude_hour = policy.longitude / 15
+        longitude_hour = reference_longitude / 15
         t = day.timetuple().tm_yday + ((6 if rising else 18) - longitude_hour) / 24
         mean = 0.9856 * t - 3.289
         longitude = (
@@ -30,11 +41,11 @@ def daylight(policy: SolarExportBonusPolicy, day: date) -> tuple[datetime, datet
         right_ascension += floor(longitude / 90) * 90 - floor(right_ascension / 90) * 90
         right_ascension /= 15
         sin_declination = 0.39782 * sin(radians(longitude))
-        denominator = cos(asin(sin_declination)) * cos(radians(policy.latitude))
+        denominator = cos(asin(sin_declination)) * cos(radians(latitude))
         if abs(denominator) < 1e-12:
             return None
         angle = (
-            cos(radians(90.833)) - sin_declination * sin(radians(policy.latitude))
+            cos(radians(90.833)) - sin_declination * sin(radians(latitude))
         ) / denominator
         if not -1 <= angle <= 1:
             return None
@@ -80,7 +91,6 @@ def bonus_rate(
         or context.status != "available"
         or not context.policy.enabled
         or end <= context.policy.effective_from
-        or base_export_rate <= 0
     ):
         return 0.0
     policy = context.policy
@@ -95,7 +105,9 @@ def bonus_rate(
     left = max(start, events[0], policy.effective_from)
     right = min(end, events[1])
     fraction = max(0.0, (right - left).total_seconds()) / (end - start).total_seconds()
-    return base_export_rate * BONUS_FRACTION * fraction
+    rebate = EXPORT_ADDITION_EUR_PER_KWH if start >= ZONNEPLAN_BONUS_2027_START else 0.0
+    percentage_bonus = max(0.0, base_export_rate + rebate) * BONUS_FRACTION
+    return (rebate + percentage_bonus) * fraction
 
 
 class SolarBonusAllowance:

@@ -19,7 +19,11 @@ from typing import cast
 from zoneinfo import ZoneInfo
 
 from picot.domain.market_user_rule import MarketUserRule
-from picot.domain.solar_export_bonus import SolarExportBonusPolicy
+from picot.domain.solar_export_bonus import (
+    DE_BILT_COORDINATES,
+    ZONNEPLAN_BONUS_2027_START,
+    SolarExportBonusPolicy,
+)
 from picot.v2.strategy_settings import StrategySetting, migrate_effective_maximum, valid_percent
 
 SCHEMA_VERSION = 2
@@ -308,6 +312,8 @@ def _updated_solar_policy(
     latitude, longitude = raw.get("latitude"), raw.get("longitude")
     if previous is None and not raw["enabled"] and latitude is None and longitude is None:
         return None
+    if now >= ZONNEPLAN_BONUS_2027_START and latitude is None and longitude is None:
+        latitude, longitude = DE_BILT_COORDINATES
     annual = raw.get("annual_exported_kwh")
     reanchor = raw.get("confirm_annual_export", False)
     if not isinstance(reanchor, bool):

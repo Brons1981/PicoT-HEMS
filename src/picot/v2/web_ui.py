@@ -1276,14 +1276,15 @@ DASHBOARD_HTML = """<!doctype html>
             de vergelijking. Eerder gemeten perioden houden hun toenmalige waarde.</span>
         </label>
         <label class="strategy-rule">
-          <span><input id="rule-solar-bonus-enabled" type="checkbox">Zonneplan 10% zonnebonus</span>
-          <span class="muted">Op positieve terugleververgoeding tussen zonsopkomst en
-            zonsondergang, tot 7.500 kWh teruglevering per kalenderjaar.
-            Vul de locatie en een bekende jaarstand in om de bonus mee te rekenen.</span>
+          <span><input id="rule-solar-bonus-enabled" type="checkbox">Zonnebonus van Zonneplan</span>
+          <span class="muted">Vanaf 2027 geldt de inkoopvergoeding tijdens de zonuren van De Bilt.
+            Over de marktprijs plus inkoopvergoeding komt 10% extra als de som positief is.
+            Vul een bekende jaarstand in. De grens is 7.500 kWh teruglevering per kalenderjaar.
+          </span>
         </label>
-        <label class="strategy-rule"><strong>Breedtegraad installatie</strong>
+        <label class="strategy-rule"><strong>Breedtegraad installatie (2026)</strong>
           <input id="rule-solar-latitude" type="number" min="-90" max="90" step="any"></label>
-        <label class="strategy-rule"><strong>Lengtegraad installatie</strong>
+        <label class="strategy-rule"><strong>Lengtegraad installatie (2026)</strong>
           <input id="rule-solar-longitude" type="number" min="-180" max="180" step="any"></label>
         <label class="strategy-rule"><strong>Reeds teruggeleverd dit kalenderjaar (kWh)</strong>
           <input id="rule-solar-annual-export" type="number" min="0" step="any">

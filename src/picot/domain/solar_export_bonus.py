@@ -7,6 +7,10 @@ from datetime import datetime
 from math import isfinite
 from zoneinfo import ZoneInfo
 
+EXPORT_ADDITION_EUR_PER_KWH = 0.02
+ZONNEPLAN_BONUS_2027_START = datetime.fromisoformat("2027-01-01T00:00:00+01:00")
+DE_BILT_COORDINATES = (52.1017, 5.1775)
+
 
 @dataclass(frozen=True, slots=True)
 class SolarExportBonusPolicy:

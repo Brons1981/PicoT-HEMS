@@ -4,13 +4,24 @@ import json
 import shutil
 import subprocess
 from copy import deepcopy
+from datetime import datetime, timedelta
+from threading import Thread
+from urllib.error import HTTPError
+from urllib.request import urlopen
+from zoneinfo import ZoneInfo
 
 import pytest
 from test_market_revision_incident_history import large_market_run
 from test_v2_mep_canonical_pipeline import _pipeline, _snapshot
 
 from picot.v2.projection import project
-from picot.v2.web_ui import DASHBOARD_HTML, MAX_WEB_VIEW_CHARACTERS, WebViewStore, build_web_view
+from picot.v2.web_ui import (
+    DASHBOARD_HTML,
+    MAX_WEB_VIEW_CHARACTERS,
+    WebViewStore,
+    build_web_view,
+    create_web_server,
+)
 
 
 @pytest.mark.parametrize("count", [49, 50, 51, 1393, 4007])
@@ -120,3 +131,55 @@ process.stdout.write(JSON.stringify({limited, recovered: notice}));
     rendered = json.loads(result.stdout)
     assert rendered["limited"] == {"hidden": False, "textContent": "Extra detail beperkt"}
     assert rendered["recovered"] == {"hidden": True, "textContent": ""}
+
+
+def test_financial_week_remains_available_when_dashboard_omits_finances(monkeypatch):
+    monkeypatch.setattr("picot.v2.web_ui.MAX_WEB_VIEW_CHARACTERS", 4000)
+    today = datetime.now(ZoneInfo("Europe/Amsterdam")).date()
+    monday = today - timedelta(days=today.weekday())
+    previous = monday - timedelta(days=7)
+    legacy_day = {"day": previous.isoformat(), "status": "available",
+                  "net_battery_value_eur": 0.5}
+    measured_day = {"day": (monday - timedelta(days=1)).isoformat(),
+                    "financial_metrics": {"values": {
+                        "net_battery_value_eur": {"status": "estimated", "value_eur": 1.15},
+                    }, "inferences": ["x" * 4000]}}
+    today_record = {"day": today.isoformat(), "status": "available",
+                    "net_battery_value_eur": 0.25}
+    cumulative = {"net_battery_value_eur": 1.9, "included_battery_days": 3}
+    store = WebViewStore()
+    store.publish({"run_id": "current", "planning_status": {"execution": "running"}})
+    with create_web_server(store, host="127.0.0.1", port=0) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            base_url = f"http://127.0.0.1:{server.server_port}/api/"
+            with pytest.raises(HTTPError, match="503"):
+                urlopen(base_url + "financial-results", timeout=2)
+            store.publish_financial_results({
+                "observer_only": True, "selection_permitted": False,
+                "commitment_permitted": False, "today": today_record,
+                "days": [legacy_day, measured_day, today_record], "cumulative": cumulative,
+            })
+            with urlopen(base_url + "view", timeout=2) as response:
+                view = json.load(response)
+            assert view["dashboard_status"]["omitted_sections"] == ["financial_results"]
+            assert "financial_results" not in view
+            assert view["planning_status"]["execution"] == "running"
+            with urlopen(base_url + "financial-results", timeout=2) as response:
+                current = json.load(response)
+            assert current["week"] == monday.isoformat()
+            assert current["weeks"] == [monday.isoformat(), previous.isoformat()]
+            assert current["days"] == [today_record]
+            assert current["cumulative"] == cumulative
+            assert current["payback_days"][0] == legacy_day
+            metrics = current["payback_days"][1]["financial_metrics"]
+            assert metrics["values"] == measured_day["financial_metrics"]["values"]
+            assert "inferences" not in metrics
+            with urlopen(base_url + f"financial-results?week={previous}", timeout=2) as response:
+                history = json.load(response)
+            assert history["week"] == previous.isoformat()
+            assert history["days"] == [legacy_day, measured_day]
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)

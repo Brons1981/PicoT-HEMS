@@ -1,3 +1,8 @@
+# 2.0.0-dev.349
+
+- Haal de gekozen financiële week apart op als de limiet van het dashboardbericht is bereikt.
+- Toon ook in dat geval dagbedragen, meetonderbouwing, eerdere weken en het terugverdienoverzicht.
+
 # 2.0.0-dev.348
 
 - De Zonnebonus kan starten met een lege jaarstand zodra Home Assistant bruikbare teruglevermetingen vanaf 1 januari 00.00 uur Nederlandse tijd levert.

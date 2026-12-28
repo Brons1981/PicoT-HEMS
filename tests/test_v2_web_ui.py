@@ -302,7 +302,7 @@ def test_dashboard_contains_passive_financial_result_tab() -> None:
     assert 'data-tab="financial"' in DASHBOARD_HTML
     assert 'id="tab-financial"' in DASHBOARD_HTML
     assert 'id="financial-results"' in DASHBOARD_HTML
-    assert "renderFinancialResults(view.financial_results ?? {})" in DASHBOARD_HTML
+    assert "updateFinancialResults(view)" in DASHBOARD_HTML
     assert "Netto extra PicoT-resultaat" in DASHBOARD_HTML
     assert "Terugverdienen batterij" in DASHBOARD_HTML
     assert "Herkomst huishoudelijke energie in deze meetperiode" in DASHBOARD_HTML

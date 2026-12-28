@@ -1279,7 +1279,7 @@ DASHBOARD_HTML = """<!doctype html>
           <span><input id="rule-solar-bonus-enabled" type="checkbox">Zonnebonus van Zonneplan</span>
           <span class="muted">Vanaf 2027 geldt de inkoopvergoeding tijdens de zonuren van De Bilt.
             Over de marktprijs plus inkoopvergoeding komt 10% extra als de som positief is.
-            Vul een bekende jaarstand in. De grens is 7.500 kWh teruglevering per kalenderjaar.
+            De grens is 7.500 kWh teruglevering per kalenderjaar.
           </span>
         </label>
         <label class="strategy-rule"><strong>Breedtegraad installatie (2026)</strong>
@@ -1288,9 +1288,9 @@ DASHBOARD_HTML = """<!doctype html>
           <input id="rule-solar-longitude" type="number" min="-180" max="180" step="any"></label>
         <label class="strategy-rule"><strong>Reeds teruggeleverd dit kalenderjaar (kWh)</strong>
           <input id="rule-solar-annual-export" type="number" min="0" step="any">
-          <span class="muted">Totale teruglevering, niet het saldeersaldo.
-            PicoT telt betrouwbare nieuwe teruglevermetingen vanaf deze bevestiging erbij op.
-            Zonder voldoende meetdekking blijft de bonus als onbekend zichtbaar.</span></label>
+          <span class="muted">Vul de totale teruglevering in als je die kent.
+            Laat dit veld anders leeg. HEMS kan het jaar vanaf 1 januari 00.00 uur volgen
+            als de metingen vanaf dat moment beschikbaar zijn.</span></label>
         <label class="strategy-rule"><span><input id="rule-solar-confirm-annual" type="checkbox">
           Deze jaarstand opnieuw bevestigen op het moment van opslaan</span></label>
         <p id="solar-bonus-settings-status" class="muted" aria-live="polite"></p>
@@ -5624,7 +5624,7 @@ DASHBOARD_HTML = """<!doctype html>
         ? (bonus.annual_exported_at
           ? `Jaarstand bevestigd op ${formatTimestamp(bonus.annual_exported_at)}. ` +
             "Meetdekking en resterende bonusruimte staan in de financiële onderbouwing."
-          : "Jaarstand ontbreekt; de bonus is nog niet onderbouwd.")
+          : "Zonder handmatige jaarstand gebruikt HEMS metingen vanaf 1 januari 00.00 uur.")
         : "Zonnebonus staat uit.";
       element("user-rules-status").textContent = rules.revision
         ? `Actieve revisie ${rules.revision}`

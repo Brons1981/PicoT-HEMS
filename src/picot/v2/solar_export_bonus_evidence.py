@@ -15,6 +15,10 @@ from picot.domain.solar_export_bonus import SolarExportBonusContext, SolarExport
 from picot.v2.power_history import PowerHistorySeries, PowerHistorySnapshot
 
 
+def _year_start(at: datetime, timezone: ZoneInfo) -> datetime:
+    return datetime(at.astimezone(timezone).year, 1, 1, tzinfo=timezone)
+
+
 def _integrate(series: PowerHistorySeries, start: datetime, end: datetime) -> float | None:
     points = sorted(series.points, key=lambda p: p.sampled_at)
     held = next((p for p in reversed(points) if p.sampled_at <= start), None)
@@ -61,15 +65,14 @@ class SolarExportBonusEvidence:
                             values["annual_exported_at"]
                         )
                     policy = SolarExportBonusPolicy(**values)
-                if policy is not None and policy.annual_exported_at is not None:
-                    # A matching policy identity alone is not evidence. All
-                    # counters must belong to that explicit annual anchor.
+                if policy is not None and (policy.annual_exported_at or version.get("cursor")):
+                    anchor = policy.annual_exported_at
                     cursor = datetime.fromisoformat(version["cursor"])
                     used = version["exported_kwh"]
                     openings = version["openings"]
                     if (
                         cursor.utcoffset() is None
-                        or cursor < policy.annual_exported_at
+                        or (anchor is not None and cursor < anchor)
                         or isinstance(used, bool)
                         or not isinstance(used, (int, float))
                         or not isfinite(used)
@@ -78,14 +81,19 @@ class SolarExportBonusEvidence:
                     ):
                         raise ValueError("invalid anchored export observations")
                     tz = ZoneInfo(policy.timezone_name)
-                    year = cursor.astimezone(tz).year
-                    if year == policy.annual_exported_at.astimezone(tz).year:
+                    year_start = _year_start(cursor, tz)
+                    if anchor is not None and year_start == _year_start(anchor, tz):
                         if used < (policy.annual_exported_kwh or 0):
                             raise ValueError("annual export counter precedes baseline")
                     else:
-                        january = datetime(year, 1, 1, tzinfo=tz).astimezone(UTC).isoformat()
+                        january = year_start.astimezone(UTC).isoformat()
                         if openings.get(january) != 0:
                             raise ValueError("annual export reset lacks raw opening evidence")
+                        if anchor is None and (
+                            not version.get("source_entity_id")
+                            or not version.get("source_evidence_ids")
+                        ):
+                            raise ValueError("automatic annual opening lacks raw export provenance")
                 source = version.get("source_entity_id", "")
                 evidence_ids = version.get("source_evidence_ids", [])
                 if (
@@ -132,11 +140,16 @@ class SolarExportBonusEvidence:
                 archives = archives[-128:]
                 self.state = {"policy": identity, "openings": {}, "archives": archives}
                 old = json.loads(previous["policy"]) if previous.get("policy") else {}
+                anchor = str(policy.annual_exported_at) if policy.annual_exported_at else None
                 if (
-                    old.get("annual_exported_at") == str(policy.annual_exported_at)
+                    old.get("annual_exported_at") == anchor
                     and old.get("annual_exported_kwh") == policy.annual_exported_kwh
+                    and (anchor is not None or old.get("timezone_name") == policy.timezone_name)
                 ):
-                    for key in ("cursor", "exported_kwh", "openings", "source_entity_id"):
+                    for key in (
+                        "cursor", "exported_kwh", "openings",
+                        "source_entity_id", "source_evidence_ids",
+                    ):
                         if key in previous:
                             self.state[key] = previous[key]
                 elif policy.annual_exported_at is not None:
@@ -157,7 +170,7 @@ class SolarExportBonusEvidence:
             policy = self.policy
             if (
                 policy is None
-                or policy.annual_exported_at is None
+                or (not policy.enabled and policy.annual_exported_at is None)
                 or history.method_version != "home-assistant-power-history:v1"
                 or history.status != "available"
                 or history.error is not None
@@ -170,17 +183,17 @@ class SolarExportBonusEvidence:
                 or any(p.evidence_id.startswith("financial:") for p in series[0].points)
             ):
                 return
-            cursor = datetime.fromisoformat(self.state["cursor"])
+            saved_cursor = self.state.get("cursor")
+            cursor = datetime.fromisoformat(saved_cursor) if saved_cursor else None
             tz = ZoneInfo(policy.timezone_name)
-            year_start = datetime(history.ends_at.astimezone(tz).year, 1, 1, tzinfo=tz)
-            if cursor < year_start and history.starts_at <= year_start <= history.ends_at:
-                # The new calendar-year allowance is known independently of a
-                # missing final observation in the previous year.
+            year_start = _year_start(history.ends_at, tz)
+            new_opening = (
+                (cursor is None or cursor < year_start)
+                and history.starts_at <= year_start < history.ends_at
+            )
+            if new_opening:
                 cursor = year_start
-                self.state["cursor"] = cursor.isoformat()
-                self.state["exported_kwh"] = 0.0
-                self.state["openings"][cursor.astimezone(UTC).isoformat()] = 0.0
-            if history.starts_at > cursor or history.ends_at <= cursor:
+            if cursor is None or history.starts_at > cursor or history.ends_at <= cursor:
                 return
             while cursor < history.ends_at:
                 midnight = datetime.combine(
@@ -192,6 +205,11 @@ class SolarExportBonusEvidence:
                 energy = _integrate(series[0], cursor, end)
                 if energy is None:
                     return
+                if new_opening:
+                    # Record the zero opening only with usable raw history from midnight.
+                    self.state["exported_kwh"] = 0.0
+                    self.state["openings"][year_start.astimezone(UTC).isoformat()] = 0.0
+                    new_opening = False
                 self.state["exported_kwh"] += energy
                 cursor = end
                 self.state["cursor"] = cursor.isoformat()
@@ -240,17 +258,26 @@ class SolarExportBonusEvidence:
             evidence: tuple[str, ...] = ("solar-export-bonus:configured-supplier-policy",)
             if not policy.enabled:
                 return SolarExportBonusContext(policy, at, (), evidence, "disabled")
-            if policy.annual_exported_at is None or policy.annual_exported_kwh is None:
-                return SolarExportBonusContext(
-                    policy, at, (), evidence, "unavailable", "annual_export_baseline_missing"
-                )
             anchor = policy.annual_exported_at
-            cursor = datetime.fromisoformat(self.state["cursor"])
+            opening_export = policy.annual_exported_kwh
             tz = ZoneInfo(policy.timezone_name)
+            opening_provenance = "annual-export-baseline:"
+            if anchor is None:
+                january = _year_start(at, tz)
+                if not self.state.get("cursor") or (
+                    self.state["openings"].get(january.astimezone(UTC).isoformat()) != 0
+                ):
+                    return SolarExportBonusContext(
+                        policy, at, (), evidence, "unavailable", "annual_export_baseline_missing"
+                    )
+                anchor, opening_export = january, 0.0
+                opening_provenance = "annual-export-raw-year-opening:"
+            assert opening_export is not None
+            cursor = datetime.fromisoformat(self.state["cursor"])
             reason = None
             observed = cursor
             if at <= anchor:
-                used = policy.annual_exported_kwh
+                used = opening_export
                 year = anchor.astimezone(tz).year
                 observed = anchor
             elif at == cursor:
@@ -283,7 +310,7 @@ class SolarExportBonusEvidence:
                     "annual_export_coverage_incomplete",
                 )
             evidence += (
-                "annual-export-baseline:" + anchor.isoformat(),
+                opening_provenance + anchor.isoformat(),
                 "raw-export-observed-through:" + observed.isoformat(),
             )
             if self.state.get("source_entity_id"):

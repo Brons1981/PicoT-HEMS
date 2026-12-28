@@ -186,6 +186,62 @@ def test_new_year_can_restart_raw_allowance_without_prior_year_gap(tmp_path):
     assert tracker.context(history.ends_at).annual_remaining_kwh == ((2027, 7499),)
 
 
+def test_new_year_uses_raw_opening_without_a_confirmed_export_total(tmp_path):
+    path = tmp_path / "bonus.json"
+    tracker = SolarExportBonusEvidence(path)
+    configured = replace(policy(), annual_exported_kwh=None, annual_exported_at=None)
+    tracker.configure(configured)
+    midnight = datetime(2026, 12, 31, 23, tzinfo=UTC)
+    start = midnight - timedelta(minutes=30)
+    end = midnight + timedelta(hours=1)
+    history = _history(grid_export=1000)
+    series = history.series[0]
+    history = replace(
+        history, starts_at=start, ends_at=end,
+        series=(replace(series, points=(
+            replace(series.points[0], sampled_at=start),
+            replace(series.points[-1], sampled_at=end),
+        )),),
+    )
+
+    assert tracker.context(start).status == "unavailable"
+    assert tracker.context(midnight).status == "unavailable"
+    tracker.observe(history)
+    assert tracker.context(start).status == "unavailable"
+    assert tracker.context(midnight).annual_remaining_kwh == ((2027, 7500),)
+    assert tracker.context(end).annual_remaining_kwh == ((2027, 7499),)
+
+    restored = SolarExportBonusEvidence(path)
+    restored.configure(configured)
+    restored.observe(history)
+    assert restored.context(end).annual_remaining_kwh == ((2027, 7499),)
+    restored.configure(replace(configured, effective_from=end))
+    assert restored.context(end).annual_remaining_kwh == ((2027, 7499),)
+
+
+@pytest.mark.parametrize("covers_start", [False, True])
+def test_unconfirmed_year_total_needs_a_usable_measurement_at_midnight(tmp_path, covers_start):
+    tracker = SolarExportBonusEvidence(tmp_path / "bonus.json")
+    tracker.configure(replace(policy(), annual_exported_kwh=None, annual_exported_at=None))
+    midnight = datetime(2026, 12, 31, 23, tzinfo=UTC)
+    first = midnight + timedelta(minutes=15)
+    end = first + timedelta(hours=1)
+    history = _history(grid_export=1000)
+    series = history.series[0]
+    history = replace(
+        history, starts_at=midnight if covers_start else first, ends_at=end,
+        series=(replace(series, points=(
+            replace(series.points[0], sampled_at=first),
+            replace(series.points[-1], sampled_at=end),
+        )),),
+    )
+
+    tracker.observe(history)
+
+    assert tracker.context(midnight).status == "unavailable"
+    assert tracker.context(end).status == "unavailable"
+
+
 def test_measured_bonus_uses_cap_and_metrics_match_ledger(tmp_path):
     ledger = _ledger(tmp_path)
     ledger.configure_solar_export_bonus(policy(7499.5))

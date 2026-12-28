@@ -1,3 +1,9 @@
+# 2.0.0-dev.348
+
+- De Zonnebonus kan starten met een lege jaarstand zodra Home Assistant bruikbare teruglevermetingen vanaf 1 januari 00.00 uur Nederlandse tijd levert.
+- HEMS bewaart de gemeten jaaropening en telt nieuwe teruglevering ook na een herstart verder op.
+- Bij ontbrekende metingen rond de jaaropening blijft de bonus onbevestigd. Een bekende totale terugleverstand kan nog steeds handmatig worden ingevoerd.
+
 # 2.0.0-dev.347
 
 - Reken vanaf 1 januari 2027 standaard met de marktprijs voor teruglevering. Tijdens de berekende zonuren van De Bilt kan de Zonnebonus de inkoopvergoeding van € 0,02/kWh toevoegen, binnen 7.500 kWh teruglevering per kalenderjaar.

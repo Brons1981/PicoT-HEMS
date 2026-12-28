@@ -1,3 +1,10 @@
+# 2.0.0-dev.346
+
+- Geef bij herstel voorrang aan de lopende netlaadstap. Een eerdere, verlopen stap kan de verlenging binnen de bestaande deadline daardoor niet meer blokkeren.
+- Behoud de aanvullende laaddoelen en het bestaande hoofdlaadvenster.
+- Gebruik vanaf 1 januari 2027 om 00.00 uur Nederlandse tijd € 0,08802/kWh exclusief btw bij het afleiden van de terugleververgoeding. Planning en financiële rapportage gebruiken dezelfde berekening.
+- De inkoopprijs komt uit Home Assistant. Controleer of Nord Pool voor leveringskwartieren vanaf 1 januari de nieuwe energiebelasting gebruikt in `additional_costs`.
+
 # 2.0.0-dev.345
 
 - Laat een lopende aanvullende laadbeurt bij herplanning doorlopen in direct aansluitende laadkwartieren als dat nodig is om het bestaande laaddoel op tijd te halen.

@@ -25,11 +25,8 @@ from picot.v2.contracts import (
 )
 from picot.v2.financial_result_metrics import build_financial_metrics, financial_metric_value
 from picot.v2.independent_daily_tariff_adapter import (
-    ENERGY_TAX_EX_VAT_EUR_PER_KWH,
-    EXPORT_ADDITION_EUR_PER_KWH,
     EXPORT_TAX_TRANSITION,
-    SUPPLIER_ADDITION_EX_VAT_EUR_PER_KWH,
-    VAT_FACTOR,
+    base_export_eur_per_kwh,
 )
 from picot.v2.power_history import PowerHistorySeries, PowerHistorySnapshot
 from picot.v2.solar_export_bonus_evidence import SolarExportBonusEvidence
@@ -216,11 +213,7 @@ class FinancialResultLedger:
         if selected is None:
             return 0.0
         _, context, allowance = selected
-        base_export = (
-            import_rate
-            - (ENERGY_TAX_EX_VAT_EUR_PER_KWH + SUPPLIER_ADDITION_EX_VAT_EUR_PER_KWH) * VAT_FACTOR
-            + EXPORT_ADDITION_EUR_PER_KWH
-        )
+        base_export = base_export_eur_per_kwh(import_rate, start)
         value = allowance.value if consume else allowance.potential_value
         return value(start, end, exported_kwh, bonus_rate(context, start, end, base_export))
 
@@ -984,15 +977,13 @@ class FinancialResultLedger:
             if start != cursor or end <= start:
                 return []
             import_rate = point.value_eur_per_kwh
-            export_rate = import_rate
-            if start >= EXPORT_TAX_TRANSITION:
-                export_rate = (
-                    import_rate
-                    - (ENERGY_TAX_EX_VAT_EUR_PER_KWH + SUPPLIER_ADDITION_EX_VAT_EUR_PER_KWH)
-                    * VAT_FACTOR
-                    + EXPORT_ADDITION_EUR_PER_KWH
-                )
-            result.append((start, end, import_rate, export_rate))
+            if start < EXPORT_TAX_TRANSITION:
+                before_end = min(end, EXPORT_TAX_TRANSITION)
+                result.append((start, before_end, import_rate, import_rate))
+                start = before_end
+            if start < end:
+                export_rate = base_export_eur_per_kwh(import_rate, start)
+                result.append((start, end, import_rate, export_rate))
             cursor = end
         return result if cursor == ends_at else []
 

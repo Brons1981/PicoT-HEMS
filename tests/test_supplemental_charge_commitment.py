@@ -251,7 +251,10 @@ def test_failed_supplemental_binding_leaves_no_half_assignment(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize("extension_minutes", [0, 15])
-def test_running_bridge_charge_may_extend_to_its_deadline(tmp_path, monkeypatch, extension_minutes):
+@pytest.mark.parametrize("previous_goal_pending", [False, True])
+def test_running_bridge_charge_may_extend_to_its_deadline(
+    tmp_path, monkeypatch, extension_minutes, previous_goal_pending
+):
     from datetime import timedelta
 
     from test_daily_main_charge_windows import inputs
@@ -274,10 +277,40 @@ def test_running_bridge_charge_may_extend_to_its_deadline(tmp_path, monkeypatch,
         )
     )
     goal = replace(goal, required_by=goal.ends_at + timedelta(minutes=extension_minutes))
+    goals = (goal,)
+    if previous_goal_pending:
+        previous = replace(
+            goal,
+            assignment_id="supplemental:previous-pv",
+            target_soc=goal.target_soc - 0.034,
+            starts_at=goal.starts_at - timedelta(seconds=30),
+            ends_at=goal.starts_at,
+            plan_id="",
+            segment_ids=(),
+        )
+        goals = (previous, goal)
+        timeline = snapshot.pv_energy_timeline
+        snapshot = replace(
+            snapshot,
+            pv_energy_timeline=replace(
+                timeline,
+                intervals=tuple(
+                    replace(
+                        interval,
+                        pv_energy_wh=600.0,
+                        forecast_lower_energy_wh=600.0,
+                        forecast_central_energy_wh=600.0,
+                        forecast_upper_energy_wh=600.0,
+                    )
+                    if interval.ends_at == goal.ends_at else interval
+                    for interval in timeline.intervals
+                ),
+            ),
+        )
     snapshot = replace(
         snapshot,
         daily_charge_context=replace(
-            snapshot.daily_charge_context, supplemental_assignments=(goal,)
+            snapshot.daily_charge_context, supplemental_assignments=goals
         ),
     )
     adapter = IndependentDailyReferenceAdapter()
@@ -289,15 +322,24 @@ def test_running_bridge_charge_may_extend_to_its_deadline(tmp_path, monkeypatch,
         snapshot=snapshot, trigger=assessment.trigger, conversion_model=conversion
     )
     extended = [
-        candidate
+        (window, candidate)
         for window in windows.windows
         for candidate in window.supplemental_assignments
         if candidate.assignment_id == goal.assignment_id and candidate.ends_at > goal.ends_at
     ]
     if extension_minutes:
         assert extended
-        assert all(candidate.starts_at == at for candidate in extended)
-        assert all(candidate.ends_at <= goal.required_by for candidate in extended)
-        assert all(candidate.target_soc == goal.target_soc for candidate in extended)
+        for window, candidate in extended:
+            assert candidate.starts_at == (goal.ends_at if previous_goal_pending else at)
+            assert candidate.ends_at <= goal.required_by
+            assert candidate.target_soc == goal.target_soc
+            if previous_goal_pending:
+                retained = next(
+                    a for a in window.supplemental_assignments
+                    if a.assignment_id == previous.assignment_id
+                )
+                assert retained.target_soc == previous.target_soc
+                assert retained.required_by == previous.required_by
+                assert retained.completed_at is None
     else:
         assert not extended

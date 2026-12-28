@@ -12,12 +12,26 @@ from picot.domain.daily_reference_tariff import (
 from picot.planner.solar_export_bonus import bonus_boundaries, bonus_rate
 from picot.v2.contracts import PlanningInputSnapshot, PriceForecastPoint
 
-METHOD_VERSION = "v2-daily-tariff-policy-nl-2026-quarter-netting:v3"
+METHOD_VERSION = "v2-daily-tariff-policy-nl-2026-quarter-netting:v4"
 VAT_FACTOR = 1.21
 ENERGY_TAX_EX_VAT_EUR_PER_KWH = 0.09161
+ENERGY_TAX_2027_EX_VAT_EUR_PER_KWH = 0.08802
 SUPPLIER_ADDITION_EX_VAT_EUR_PER_KWH = 0.01653
 EXPORT_ADDITION_EUR_PER_KWH = 0.02
 EXPORT_TAX_TRANSITION = datetime.fromisoformat("2027-01-01T00:00:00+01:00")
+
+
+def base_export_eur_per_kwh(import_rate: float, starts_at: datetime) -> float:
+    """Derive the contract export rate before saldering and any solar bonus."""
+    tax = (
+        ENERGY_TAX_2027_EX_VAT_EUR_PER_KWH
+        if starts_at >= EXPORT_TAX_TRANSITION
+        else ENERGY_TAX_EX_VAT_EUR_PER_KWH
+    )
+    return (
+        import_rate - (tax + SUPPLIER_ADDITION_EX_VAT_EUR_PER_KWH) * VAT_FACTOR
+        + EXPORT_ADDITION_EUR_PER_KWH
+    )
 
 
 class DailyReferenceTariffInputError(ValueError):
@@ -186,11 +200,7 @@ class IndependentDailyTariffAdapter:
             if item.starts_at <= starts_at and item.ends_at >= ends_at
         )
         import_rate = point.value_eur_per_kwh
-        bare_market_rate = import_rate - (
-            ENERGY_TAX_EX_VAT_EUR_PER_KWH
-            + SUPPLIER_ADDITION_EX_VAT_EUR_PER_KWH
-        ) * VAT_FACTOR
-        cross_interval_export_rate = bare_market_rate + EXPORT_ADDITION_EUR_PER_KWH
+        cross_interval_export_rate = base_export_eur_per_kwh(import_rate, starts_at)
         same_interval_offset_rate: float | None = import_rate
         saldering_tax_rate = ENERGY_TAX_EX_VAT_EUR_PER_KWH * VAT_FACTOR
         export_rate = cross_interval_export_rate + saldering_tax_rate

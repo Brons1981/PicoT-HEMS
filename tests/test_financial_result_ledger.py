@@ -101,6 +101,38 @@ def _ledger(tmp_path) -> FinancialResultLedger:
     )
 
 
+@pytest.mark.parametrize("price_point_crosses_midnight", [False, True])
+def test_measured_export_switches_to_2027_tax_at_local_midnight(
+    tmp_path, price_point_crosses_midnight
+) -> None:
+    midnight = datetime(2026, 12, 31, 23, tzinfo=UTC)
+    start = midnight - timedelta(minutes=15)
+    end = midnight + timedelta(minutes=15)
+    point = replace(
+        _snapshot().price_points[0],
+        starts_at=start,
+        ends_at=end,
+        value_eur_per_kwh=0.2265055,
+    )
+    if price_point_crosses_midnight:
+        prices = (point,)
+        pre_midnight_import = 0.2265055
+    else:
+        pre_midnight_import = 0.2308494
+        prices = (
+            replace(point, ends_at=midnight, value_eur_per_kwh=pre_midnight_import),
+            replace(point, point_id="price-2027", starts_at=midnight),
+        )
+    history = PowerHistorySnapshot(start, end, "available", None, ())
+
+    before, after = _ledger(tmp_path).measured_price_segments(prices, history)
+
+    assert before[:2] == (start, midnight)
+    assert before[2:] == pytest.approx((pre_midnight_import, pre_midnight_import))
+    assert after[:2] == (midnight, end)
+    assert after[2:] == pytest.approx((0.2265055, 0.12))
+
+
 def test_normal_self_consumption_is_battery_value_but_not_picot_value(tmp_path) -> None:
     view = _ledger(tmp_path).update(
         _snapshot(),

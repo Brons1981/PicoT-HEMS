@@ -6,6 +6,7 @@ identify a single offer; public status is served only through the existing dashb
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from copy import deepcopy
 from datetime import datetime
 from secrets import token_urlsafe
@@ -82,9 +83,10 @@ class RouteChoiceStoreMixin:
             raise ValueError("route choice requires a future expiry and explicit alternative")
         copied = json.loads(json.dumps(offer, allow_nan=False))
         payload = self._load_payload()
-        records = payload.setdefault("route_choices", {})
+        records: dict[str, dict[str, Any]] = payload.setdefault("route_choices", {})
         previous = [r for r in records.values() if r["assignment_id"] == assignment_id]
-        for record in reversed(previous):
+        latest_first: Iterator[dict[str, Any]] = reversed(previous)
+        for record in latest_first:
             if record["status"] in {"selected", "pending"}:
                 return deepcopy(record)
             if (record["plan_id"], record["revision"], record["offer"]) == (
@@ -209,7 +211,7 @@ class RouteChoiceStoreMixin:
         if action not in {"pv", "automatic"}:
             raise ValueError("unknown route choice action")
         payload = self._load_payload()
-        record = payload.get("route_choices", {}).get(token)
+        record: dict[str, Any] | None = payload.get("route_choices", {}).get(token)
         if record is None:
             raise ValueError("unknown route choice offer")
         if record["status"] in {"pending", "selected", "declined", "released", "rejected"}:
@@ -253,7 +255,7 @@ class RouteChoiceStoreMixin:
         if not request_id.strip():
             raise ValueError("release requires request identity")
         payload = self._load_payload()
-        records = [
+        records: list[dict[str, Any]] = [
             r
             for r in payload.get("route_choices", {}).values()
             if r["assignment_id"] == assignment_id and r["status"] == "selected"
@@ -282,7 +284,7 @@ class RouteChoiceStoreMixin:
         at: datetime | None = None,
     ) -> dict[str, Any]:
         payload = self._load_payload()
-        record = payload.get("route_choices", {}).get(token)
+        record: dict[str, Any] | None = payload.get("route_choices", {}).get(token)
         if record is None:
             raise ValueError("unknown route choice offer")
         if record["status"] != "pending":

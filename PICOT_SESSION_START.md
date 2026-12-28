@@ -1,3 +1,13 @@
+## Release HEMS dev.346 - 28 december 2026
+
+Geef de lopende netlaadstap voorrang bij het verlengen van een bijlaadopdracht.
+In de diagnose van 28 december levert dit een geldig herstelplan op met bijladen
+tot 14.15 uur en behoud van het hoofdlaadvenster van 03.00 tot 06.30 uur.
+
+Gebruik vanaf 1 januari 2027 om 00.00 uur Nederlandse tijd € 0,08802/kWh
+exclusief btw in de gedeelde berekening van planner en financieel overzicht.
+De Nord Pool-bron levert de inkoopprijs inclusief energiebelasting aan.
+
 ## Release HEMS dev.345 - 7 december 2026
 
 Een lopende aanvullende laadbeurt kan bij een herplanning over de oude

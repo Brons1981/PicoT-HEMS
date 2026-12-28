@@ -239,13 +239,31 @@ class IndependentDailyReferenceAdapter:
         state = next((s for s in context.bridge_states if s.assignment_id == owner.assignment_id),
                      None)
         needed = needs_bridge_review(deficits, state, plan_id=plan.plan_id, next_starts_at=until)
-        missed_goal = next((a for a in context.supplemental_assignments
-                           if a.completed_at is None and a.next_assignment_id == owner.assignment_id
-                           and a.required_by > snapshot.captured_at and not any(
-                               a.starts_at <= i.ends_at <= min(a.ends_at, a.required_by)
-                               and i.storage_energy_at_end_wh + 1e-6
-                               >= a.target_soc * inputs.storage.usable_capacity_wh
-                               for i in projection.intervals)), None)
+        missed_goals = (
+            a for a in context.supplemental_assignments
+            if a.completed_at is None and a.next_assignment_id == owner.assignment_id
+            and a.required_by > snapshot.captured_at and not any(
+                a.starts_at <= i.ends_at <= min(a.ends_at, a.required_by)
+                and i.storage_energy_at_end_wh + 1e-6
+                >= a.target_soc * inputs.storage.usable_capacity_wh
+                for i in projection.intervals
+            )
+        )
+        running_grid_charge = next(
+            (s for s in plan.segments if s.primitive is ExecutionPrimitive.CHARGE_AT_POWER
+             and s.starts_at <= snapshot.captured_at < s.ends_at),
+            None,
+        )
+        # The running grid goal owns any extension at its end. Candidate discovery
+        # still has to satisfy the other open supplemental goals.
+        missed_goal = min(
+            missed_goals,
+            key=lambda a: (
+                running_grid_charge is None or a.plan_id != plan.plan_id
+                or running_grid_charge.segment_id not in a.segment_ids
+            ),
+            default=None,
+        )
         # Recovery can prove an earlier main completed while a later retry is
         # still scheduled. Reconcile through the existing candidate/evaluation
         # path, keeping the next main and independently assessing the bridge.

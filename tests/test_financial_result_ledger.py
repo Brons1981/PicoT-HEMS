@@ -130,7 +130,7 @@ def test_measured_export_switches_to_2027_tax_at_local_midnight(
     assert before[:2] == (start, midnight)
     assert before[2:] == pytest.approx((pre_midnight_import, pre_midnight_import))
     assert after[:2] == (midnight, end)
-    assert after[2:] == pytest.approx((0.2265055, 0.12))
+    assert after[2:] == pytest.approx((0.2265055, 0.10))
 
 
 def test_normal_self_consumption_is_battery_value_but_not_picot_value(tmp_path) -> None:

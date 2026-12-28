@@ -80,6 +80,24 @@ def test_bonus_unknown_annual_usage_is_not_zero(tmp_path):
     assert profile.solar_export_bonus.annual_exported_at is None
 
 
+def test_2027_bonus_can_be_enabled_with_a_year_total_and_no_installation_coordinates(tmp_path):
+    now = datetime(2026, 12, 31, 23, tzinfo=UTC)
+    path = tmp_path / "rules.json"
+    store = UserRuleStore(path, migrated_trading_soc_percent=0, now=lambda: now)
+    assert store.current().solar_export_bonus is None
+
+    profile = store.update(
+        preserve_pv_during_grid_charge=True, maximum_trading_soc_percent=0,
+        solar_export_bonus={"enabled": True, "annual_exported_kwh": 0.0},
+    )
+
+    bonus = profile.solar_export_bonus
+    assert bonus is not None
+    assert bonus.enabled and bonus.effective_from == now
+    assert bonus.annual_exported_kwh == 0.0 and bonus.annual_exported_at == now
+    assert UserRuleStore(path, migrated_trading_soc_percent=0).current() == profile
+
+
 def test_new_year_save_does_not_relabel_last_year_export_as_current_year(tmp_path):
     now = datetime(2026, 12, 31, 9, tzinfo=UTC)
     store = UserRuleStore(tmp_path / "rules.json", migrated_trading_soc_percent=25, now=lambda: now)

@@ -84,19 +84,19 @@ def test_user_rule_can_disable_2026_energy_tax_saldering() -> None:
     assert "user-rule-energy-tax-saldering-disabled" in interval.evidence_ids
 
 
-def test_2027_export_is_bare_market_price_plus_exact_contract_addition() -> None:
+def test_2027_export_without_bonus_evidence_is_bare_market_price() -> None:
     snapshot = _snapshot(datetime(2027, 1, 1, 0, 0, tzinfo=timezone(timedelta(hours=1))))
-    # Nord Pool supplies the gross import price. The market component and
-    # contract addition still give a 0.12 euro export rate after the tax change.
+    # Nord Pool supplies the gross import price. Any purchase-fee rebate is
+    # conditional from 2027 and does not belong to the market-only tariff.
     point = replace(snapshot.price_points[0], value_eur_per_kwh=0.2265055)
     result = IndependentDailyTariffAdapter().build(replace(snapshot, price_points=(point,)))
 
     assert result.intervals[0].import_eur_per_kwh == pytest.approx(0.2265055)
-    assert result.intervals[0].export_eur_per_kwh == pytest.approx(0.12)
+    assert result.intervals[0].export_eur_per_kwh == pytest.approx(0.10)
     assert result.intervals[0].same_interval_offset_eur_per_kwh is None
-    assert result.intervals[0].cross_interval_export_eur_per_kwh == pytest.approx(0.12)
+    assert result.intervals[0].cross_interval_export_eur_per_kwh == pytest.approx(0.10)
     assert result.intervals[0].saldering_tax_eur_per_kwh == 0.0
-    assert "nl-export-bare-market-plus-0.02-2027" in result.intervals[0].evidence_ids
+    assert "nl-export-bare-market-2027" in result.intervals[0].evidence_ids
 
 
 def test_transition_is_split_exactly_at_2027_boundary() -> None:
@@ -110,7 +110,7 @@ def test_transition_is_split_exactly_at_2027_boundary() -> None:
     assert result.intervals[0].ends_at == datetime(2026, 12, 31, 23, tzinfo=UTC)
     assert result.intervals[1].starts_at == result.intervals[0].ends_at
     assert result.intervals[0].cross_interval_export_eur_per_kwh == pytest.approx(0.1891506)
-    assert result.intervals[1].cross_interval_export_eur_per_kwh == pytest.approx(0.1934945)
+    assert result.intervals[1].cross_interval_export_eur_per_kwh == pytest.approx(0.1734945)
     assert result.intervals[0].saldering_tax_eur_per_kwh > 0.0
     assert result.intervals[1].export_eur_per_kwh < 0.30
     assert result.intervals[1].saldering_tax_eur_per_kwh == 0.0

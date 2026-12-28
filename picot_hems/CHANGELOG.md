@@ -1,3 +1,9 @@
+# 2.0.0-dev.347
+
+- Reken vanaf 1 januari 2027 standaard met de marktprijs voor teruglevering. Tijdens de berekende zonuren van De Bilt kan de Zonnebonus de inkoopvergoeding van € 0,02/kWh toevoegen, binnen 7.500 kWh teruglevering per kalenderjaar.
+- Reken 10% extra over de marktprijs plus inkoopvergoeding als de som positief is. Planner en financieel overzicht gebruiken dezelfde voorwaarden.
+- Activeer de Zonnebonus in de HEMS-instellingen met een bekende jaarstand om de bonus in HEMS mee te rekenen. Vanaf 2027 zijn installatiecoördinaten daarvoor optioneel.
+
 # 2.0.0-dev.346
 
 - Geef bij herstel voorrang aan de lopende netlaadstap. Een eerdere, verlopen stap kan de verlenging binnen de bestaande deadline daardoor niet meer blokkeren.

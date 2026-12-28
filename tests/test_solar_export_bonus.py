@@ -78,8 +78,8 @@ def test_unknown_annual_usage_never_assumes_zero():
     assert SolarBonusAllowance(ctx).value(START, START + timedelta(hours=1), 1, 0.02) == 0
 
 
-@pytest.mark.parametrize("year", [2026, 2027])
-def test_adapter_adds_bonus_without_bonus_on_energy_tax(year):
+@pytest.mark.parametrize(("year", "bonus"), [(2026, 0.01891506), (2027, 0.03934945)])
+def test_adapter_adds_bonus_without_bonus_on_energy_tax(year, bonus):
     start = START.replace(year=year)
     p = policy(at=start)
     ctx = SolarExportBonusContext(p, start, ((year, 6500),), ("baseline",))
@@ -87,10 +87,61 @@ def test_adapter_adds_bonus_without_bonus_on_energy_tax(year):
     adapter = IndependentDailyTariffAdapter()
     before = adapter.build(snap).intervals[0]
     after = adapter.build(replace(snap, solar_export_bonus=ctx)).intervals[0]
-    expected = before.cross_interval_export_eur_per_kwh * 0.1
-    assert after.export_eur_per_kwh - before.export_eur_per_kwh == pytest.approx(expected)
+    assert after.export_eur_per_kwh - before.export_eur_per_kwh == pytest.approx(bonus)
     assert after.saldering_tax_eur_per_kwh == before.saldering_tax_eur_per_kwh
     assert after.import_eur_per_kwh == before.import_eur_per_kwh
+
+
+@pytest.mark.parametrize(
+    ("market_rate", "bonus"), [(0.10, 0.032), (-0.01, 0.021), (-0.05, 0.02)]
+)
+def test_2027_daylight_rebate_and_positive_bonus_share_the_export_cap(market_rate, bonus):
+    start = datetime(2027, 1, 2, 12, tzinfo=UTC)
+    end = start + timedelta(hours=1)
+    ctx = SolarExportBonusContext(policy(at=start), start, ((2027, 0.5),), ("baseline",))
+    rate = bonus_rate(ctx, start, end, market_rate)
+    allowance = SolarBonusAllowance(ctx)
+
+    assert rate == pytest.approx(bonus)
+    assert allowance.value(start, end, 1.0, rate) == pytest.approx(0.5 * bonus)
+    assert allowance.value(end, end + timedelta(hours=1), 1.0, rate) == 0
+    night = start.replace(hour=1)
+    assert bonus_rate(replace(ctx, policy=policy(at=night)), night,
+                      night + timedelta(hours=1), market_rate) == 0
+
+
+def test_2027_daylight_uses_de_bilt_for_earlier_location_settings():
+    home = policy()
+    distant = replace(home, latitude=60.0, longitude=20.0)
+    old_date = datetime(2026, 12, 31).date()
+    new_date = datetime(2027, 1, 1).date()
+
+    assert daylight(home, old_date) != daylight(distant, old_date)
+    assert daylight(home, new_date) == daylight(distant, new_date)
+
+
+def test_measured_2027_rebate_and_bonus_share_the_remaining_cap(tmp_path):
+    start = START.replace(year=2027)
+    shift = start - START
+    ledger = _ledger(tmp_path)
+    ledger.configure_solar_export_bonus(policy(7499.5, at=start))
+    history = _history(grid_export=1000)
+    history = replace(
+        history,
+        starts_at=history.starts_at + shift,
+        ends_at=history.ends_at + shift,
+        series=tuple(
+            replace(s, points=tuple(replace(p, sampled_at=p.sampled_at + shift) for p in s.points))
+            for s in history.series
+        ),
+    )
+    point = replace(
+        tariff_snapshot(start, hours=1).price_points[0], value_eur_per_kwh=0.2265055
+    )
+
+    (segment,) = ledger.measured_price_segments((point,), history)
+
+    assert segment[2:] == pytest.approx((0.2265055, 0.116))
 
 
 def test_raw_export_tracker_persists_and_conservatively_bounds_gap(tmp_path):

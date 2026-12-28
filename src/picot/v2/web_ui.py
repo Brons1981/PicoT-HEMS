@@ -1169,6 +1169,7 @@ DASHBOARD_HTML = """<!doctype html>
         Achteraf berekend uit gemeten energiestromen en werkelijke
         kwartierprijzen. Deze administratie beïnvloedt geen PicoT-beslissing.
       </p>
+      <p id="financial-load-status" class="muted" role="status" hidden></p>
       <div id="financial-results" aria-live="polite">
         Nog geen volledige financiële meetperiode beschikbaar.
       </div>
@@ -4304,6 +4305,7 @@ DASHBOARD_HTML = """<!doctype html>
         element("dashboard-tools").open = true;
       }
       if (selected === "history" && !calendarLoaded) loadHouseholdCalendar();
+      if (selected === "financial") loadFinancialWeek();
     }
 
     let calendarLoading = false;
@@ -4927,12 +4929,55 @@ DASHBOARD_HTML = """<!doctype html>
         historical: period.some(item => item.quality === "historical")};
     }
     let financialSelectedWeek = null;
+    let financialNeedsWeek = false;
+    let financialWeekRequest = 0;
+    let financialLastRequestAt = -Infinity;
+    function showFinancialLoadStatus(text) {
+      const status = element("financial-load-status");
+      status.textContent = text;
+      status.hidden = !text;
+    }
+    async function loadFinancialWeek(week = financialSelectedWeek, force = false) {
+      if (!financialNeedsWeek || element("tab-financial").hidden ||
+          (!force && Date.now() - financialLastRequestAt < 60000)) return;
+      financialLastRequestAt = Date.now();
+      const request = ++financialWeekRequest;
+      showFinancialLoadStatus("Financiële gegevens ophalen…");
+      try {
+        const query = week ? "?week=" + encodeURIComponent(week) : "";
+        const response = await fetch("api/financial-results" + query, {cache: "no-store"});
+        if (!response.ok) throw new Error("Financiële gegevens tijdelijk niet beschikbaar.");
+        const financial = await response.json();
+        if (request !== financialWeekRequest) return;
+        financialSelectedWeek = financial.week;
+        renderFinancialResults(financial, selected => loadFinancialWeek(selected, true));
+        showFinancialLoadStatus("");
+      } catch {
+        if (request === financialWeekRequest) {
+          showFinancialLoadStatus("Financiële gegevens konden niet worden opgehaald.");
+        }
+      }
+    }
+    function updateFinancialResults(view) {
+      if (!view.financial_results && (view.status === "view_too_large" ||
+          view.dashboard_status?.omitted_sections?.includes("financial_results"))) {
+        financialNeedsWeek = true;
+        return loadFinancialWeek();
+      }
+      if (financialNeedsWeek) {
+        financialNeedsWeek = false;
+        financialWeekRequest += 1;
+        financialLastRequestAt = -Infinity;
+        showFinancialLoadStatus("");
+      }
+      if (view.financial_results) renderFinancialResults(view.financial_results);
+    }
     const financialOpenEvidence = new Set();
     function financialDisclosure(detail, key) {
       detail.financialDisclosureKey = key;
       detail.open = financialOpenEvidence.has(key);
     }
-    function renderFinancialResults(financial) {
+    function renderFinancialResults(financial, requestWeek = null) {
       const container = element("financial-results");
       // Capture synchronously: a refresh can arrive before the browser's toggle event.
       for (const detail of container.querySelectorAll("details")) {
@@ -4944,9 +4989,15 @@ DASHBOARD_HTML = """<!doctype html>
       const today = financialDate();
       const currentWeek = financialMonday(today);
       const days = financial?.days ?? [];
-      const weeks = [...new Set([currentWeek, ...days.filter(day => day.day <= today)
-        .map(day => financialMonday(day.day))])].sort().reverse();
+      const weeks = financial.weeks ?? [...new Set([currentWeek,
+        ...days.filter(day => day.day <= today)
+          .map(day => financialMonday(day.day))])].sort().reverse();
       if (!weeks.includes(financialSelectedWeek)) financialSelectedWeek = currentWeek;
+      const selectWeek = week => {
+        if (requestWeek) return requestWeek(week);
+        financialSelectedWeek = week;
+        renderFinancialResults(financial);
+      };
       const rows = financialWeek(days, financialSelectedWeek, today);
       const node = (tag, text, className) => {
         const result = document.createElement(tag);
@@ -4968,16 +5019,12 @@ DASHBOARD_HTML = """<!doctype html>
         select.append(option);
       }
       select.value = financialSelectedWeek;
-      select.onchange = () => {
-        financialSelectedWeek = select.value; renderFinancialResults(financial);
-      };
+      select.onchange = () => selectWeek(select.value);
       const navigate = (caption, offset) => {
         const button = node("button", caption);
         const index = weeks.indexOf(financialSelectedWeek) + offset;
         button.disabled = index < 0 || index >= weeks.length;
-        button.onclick = () => {
-          financialSelectedWeek = weeks[index]; renderFinancialResults(financial);
-        };
+        button.onclick = () => selectWeek(weeks[index]);
         return button;
       };
       navigation.append(navigate("‹ Vorige", 1), select, navigate("Volgende ›", -1));
@@ -5158,7 +5205,8 @@ DASHBOARD_HTML = """<!doctype html>
       container.append(chart, evidence);
       const payback = node("section", undefined, "timeline-panel financial-week-sources");
       payback.append(node("h3", "Terugverdienen Zendure-batterij"));
-      const estimate = financialPaybackEstimate(days, financial.cumulative, today);
+      const estimate = financialPaybackEstimate(
+        financial.payback_days ?? days, financial.cumulative, today);
       const duration = estimate.days === undefined ? null : estimate.days < 31 ?
         "minder dan een maand" :
         estimate.days < 365 ? `${Math.ceil(estimate.days / 30.4375)} maanden` :
@@ -5812,7 +5860,9 @@ DASHBOARD_HTML = """<!doctype html>
 
     function renderDashboardStatus(status) {
       const notice = element("dashboard-status");
-      notice.hidden = status?.status !== "details_limited";
+      const financeOnly = status?.omitted_sections?.length === 1 &&
+        status.omitted_sections[0] === "financial_results";
+      notice.hidden = status?.status !== "details_limited" || financeOnly;
       notice.textContent = status?.message_nl ?? "";
     }
 
@@ -6099,7 +6149,7 @@ DASHBOARD_HTML = """<!doctype html>
       renderStorageModeTransitionHistory(
         view.storage_mode_transition_history ?? []
       );
-      renderFinancialResults(view.financial_results ?? {});
+      updateFinancialResults(view);
 
       renderUserRules(view.user_rules ?? {});
       renderEnergyDevices(
@@ -7055,6 +7105,48 @@ class WebViewStore:
         with self._lock:
             return self._latest_json
 
+    def financial_week(self, requested_week: str | None) -> dict[str, object] | None:
+        """Serve the selected week's evidence independently of the planning view."""
+        with self._lock:
+            financial = self._financial_results
+        if financial is None:
+            return None
+
+        today = datetime.now(ZoneInfo("Europe/Amsterdam")).date()
+        current_week = (today - timedelta(days=today.weekday())).isoformat()
+        days = financial.get("days")
+        weeks: dict[str, list[dict[str, object]]] = {current_week: []}
+        payback_days = []
+        for day in days if isinstance(days, list) else ():
+            local_day = date.fromisoformat(day["day"])
+            if local_day > today:
+                continue
+            week = (local_day - timedelta(days=local_day.weekday())).isoformat()
+            weeks.setdefault(week, []).append(day)
+            if 1 <= (today - local_day).days <= 28:
+                # The payback calculation only reads date, period and net battery value.
+                keys = ("day", "starts_at", "ends_at", "status", "net_battery_value_eur")
+                summary = {key: day[key] for key in keys if key in day}
+                metrics = day.get("financial_metrics")
+                if isinstance(metrics, dict):
+                    summary["financial_metrics"] = {
+                        "starts_at": metrics.get("starts_at"),
+                        "ends_at": metrics.get("ends_at"),
+                        "values": {"net_battery_value_eur":
+                                   metrics.get("values", {}).get("net_battery_value_eur")},
+                    }
+                payback_days.append(summary)
+        week = requested_week or current_week
+        if week not in weeks:
+            week = current_week
+        return {
+            "week": week,
+            "weeks": sorted(weeks, reverse=True),
+            "days": weeks[week],
+            "payback_days": payback_days,
+            "cumulative": financial.get("cumulative"),
+        }
+
     def wait_for_update(
         self,
         after_revision: int,
@@ -7196,6 +7288,14 @@ def create_web_server(
             path = parsed_url.path
             if path == "/api/plan-history":
                 self._send_json(HTTPStatus.OK, json.dumps(store.plan_history()))
+                return
+            if path == "/api/financial-results":
+                week = parse_qs(parsed_url.query).get("week", [None])[0]
+                financial = store.financial_week(week)
+                if financial is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, '{"status":"not_available"}')
+                else:
+                    self._send_json(HTTPStatus.OK, json.dumps(financial, separators=(",", ":")))
                 return
             if path == "/api/storage-status":
                 self._send_json(HTTPStatus.OK, json.dumps(store.storage_status()))

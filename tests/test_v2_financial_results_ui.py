@@ -22,8 +22,9 @@ class Element {
   scrollIntoView() {}
 }
 const root=new Element('root');
+const loadStatus=new Element('status');
 const document={createElement:tag=>new Element(tag)};
-const element=()=>root;
+const element=id=>id==='financial-load-status'?loadStatus:root;
 const displayValue=v=>String(v);
 const formatCurrency=v=>'€'+v;
 const formatDutchNumber=v=>String(v);
@@ -33,16 +34,20 @@ const renderHouseholdEnergySources=()=>new Element('sources');
 function flatten(e) { return [e,...e.children.flatMap(flatten)]; }
 """
     script = harness + DASHBOARD_HTML[start:end] + (
+        '(async () => {'
         'const realFinancialDate = financialDate;'
         'financialDate = (now = new Date("2026-09-26T12:00:00Z")) => realFinancialDate(now);'
         'renderFinancialResults(' + json.dumps(financial) + ");"
         + interaction + "console.log(JSON.stringify(flatten(root).map(e=>({"
         "tag:e.tag,text:e.textContent??'',title:e.title??'',open:e.open??false,"
         "aria:e.attributes['aria-label']??'',focused:e.focused??false}))));"
+        "})();"
     )
-    return json.loads(subprocess.run(
-        ["node"], input=script, text=True, encoding="utf-8", capture_output=True, check=True,
-    ).stdout)
+    result = subprocess.run(
+        ["node"], input=script, text=True, encoding="utf-8", capture_output=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
 
 
 def test_incomplete_today_does_not_hide_older_days_or_cumulative_values():
@@ -63,6 +68,37 @@ def test_incomplete_today_does_not_hide_older_days_or_cumulative_values():
     assert "€0.2" in texts
     assert any("netto terugverdiend" in text for text in texts)
     assert not any("NaN" in text or "undefined" in text for text in texts)
+
+
+def test_omitted_finances_load_a_week_and_keep_older_weeks_selectable():
+    nodes = _render({"days": []}, """
+      const requested = [];
+      globalThis.fetch = async url => {
+        requested.push(url);
+        const older = url.endsWith('?week=2026-09-14');
+        return {ok: true, json: async () => ({
+          week: older ? '2026-09-14' : '2026-09-21',
+          weeks: ['2026-09-21', '2026-09-14'],
+          days: [{day: older ? '2026-09-20' : '2026-09-26', financial_metrics: {
+            values: {net_battery_value_eur: {status: 'available', value_eur: older ? 2 : 1}},
+          }}],
+        })};
+      };
+      await updateFinancialResults({dashboard_status: {omitted_sections: ['financial_results']}});
+      if (!flatten(root).some(node => node.textContent === formatCurrency(1))) {
+        throw Error('current week was not rendered');
+      }
+      const picker = root.querySelector('select');
+      picker.value = '2026-09-14';
+      await picker.onchange();
+      const expected = ['api/financial-results?week=2026-09-21',
+                        'api/financial-results?week=2026-09-14'];
+      if (JSON.stringify(requested) !== JSON.stringify(expected) || !loadStatus.hidden) {
+        throw Error('week request did not complete as expected');
+      }
+    """)
+    assert any(node["text"] == "€2" for node in nodes)
+    assert any(node["text"] == "20 sep 2026" for node in nodes)
 
 
 def test_partial_metrics_show_real_zero_and_negative_cost_with_exact_source_gap():

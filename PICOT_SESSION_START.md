@@ -1,3 +1,9 @@
+## Release HEMS dev.349 - 28 december 2026
+
+Het financiële tabblad haalt de gekozen week apart op als het gezamenlijke
+dashboardbericht de financiële gegevens weglaat. Eerdere weken, de onderbouwing
+en het terugverdienoverzicht blijven dan toegankelijk.
+
 ## Release HEMS dev.348 - 28 december 2026
 
 Bij een ingeschakelde Zonnebonus kan HEMS de jaarteller opbouwen met

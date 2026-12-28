@@ -938,7 +938,8 @@ class ActivePlanCommitmentStore(RouteChoiceStoreMixin):
         payload = self._load_payload()
         self._put_joint_ev_receipt(payload, acceptance, plan)
         self._write(payload)
-        return deepcopy(payload["joint_ev_receipts"][acceptance.selection_id])
+        receipts: dict[str, dict[str, Any]] = payload["joint_ev_receipts"]
+        return deepcopy(receipts[acceptance.selection_id])
 
     def load_supplemental_assignments(self) -> tuple[SupplementalChargeAssignment, ...]:
         try:

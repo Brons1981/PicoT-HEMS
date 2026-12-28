@@ -1,3 +1,10 @@
+## Release HEMS dev.348 - 28 december 2026
+
+Bij een ingeschakelde Zonnebonus kan HEMS de jaarteller opbouwen met
+teruglevermetingen vanaf 1 januari 00.00 uur Nederlandse tijd. De eerste
+geldige metingen bevestigen de jaaropening. Die blijft beschikbaar na een
+herstart. Een handmatig bevestigde jaarstand blijft ondersteund.
+
 ## Release HEMS dev.347 - 28 december 2026
 
 Vanaf 1 januari 2027 rekent HEMS de Zonneplan-inkoopvergoeding mee als deel

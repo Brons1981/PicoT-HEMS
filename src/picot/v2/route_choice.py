@@ -6,6 +6,7 @@ identify a single offer; public status is served only through the existing dashb
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from copy import deepcopy
 from datetime import datetime
 from secrets import token_urlsafe
@@ -84,7 +85,8 @@ class RouteChoiceStoreMixin:
         payload = self._load_payload()
         records: dict[str, dict[str, Any]] = payload.setdefault("route_choices", {})
         previous = [r for r in records.values() if r["assignment_id"] == assignment_id]
-        for record in reversed(previous):
+        latest_first: Iterator[dict[str, Any]] = reversed(previous)
+        for record in latest_first:
             if record["status"] in {"selected", "pending"}:
                 return deepcopy(record)
             if (record["plan_id"], record["revision"], record["offer"]) == (
